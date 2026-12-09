@@ -1,0 +1,24 @@
+{
+  "name": "trace-ai-server",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Backend API and AI Detective engine for TRACE AI",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@google/genai": "^0.10.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "firebase-admin": "^13.0.2",
+    "helmet": "^8.0.0",
+    "multer": "^1.4.5-lts.1",
+    "serverless-http": "^4.0.0",
+    "zod": "^3.24.1"
+  }
+}

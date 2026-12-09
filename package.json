@@ -1,0 +1,14 @@
+{
+  "name": "findora",
+  "version": "1.0.0",
+  "description": "FINDORA - Intelligent Lost & Found Platform",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "netlify:build": "npm install --prefix server --omit=dev && npm install --prefix client && npm run build --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build": "npm run build --prefix client",
+    "start": "npm start --prefix server"
+  }
+}
