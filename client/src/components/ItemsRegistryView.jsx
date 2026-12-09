@@ -27,6 +27,7 @@ import { StatusBadge, DemoBadge } from './StatusBadge.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
 import { CardGridSkeleton } from './ui/Skeletons.jsx';
 import { validateImageFile } from '../utils/constants.js';
+import { optimizeImageForUpload } from '../utils/imageOptimizer.js';
 
 const CATEGORY_ICONS = {
   Electronics: Laptop,
@@ -125,6 +126,7 @@ export function ItemsRegistryView({
             <button
               key={t}
               type="button"
+              aria-pressed={typeFilter === t}
               onClick={() => setTypeFilter(t)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-colors btn-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#54D6C7] ${
                 typeFilter === t
@@ -225,6 +227,9 @@ export function ItemsRegistryView({
                     <img
                       src={sessionPhoto}
                       alt={`Uploaded photograph of ${item.title}`}
+                      width={360}
+                      height={176}
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0B1020]/90 via-transparent to-[#0B1020]/40" />
@@ -288,11 +293,11 @@ export function ItemsRegistryView({
 
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
                       <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                        <MapPin className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                         <span className="truncate max-w-[170px]">{item.location}</span>
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                        <Calendar className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                         <span className="font-mono">{item.eventDate}</span>
                       </span>
                     </div>
@@ -574,13 +579,14 @@ export function ItemsRegistryView({
                         setReanalyzeError(check.error);
                         return;
                       }
+                      const optimized = await optimizeImageForUpload(file);
                       const reader = new FileReader();
                       reader.onload = async (ev) => {
                         const preview = ev.target?.result || null;
-                        const updated = await onReanalyze(selectedItem.id, file, preview);
+                        const updated = await onReanalyze(selectedItem.id, optimized, preview);
                         if (updated) setSelectedItem(updated);
                       };
-                      reader.readAsDataURL(file);
+                      reader.readAsDataURL(optimized);
                     }}
                   />
                 </label>

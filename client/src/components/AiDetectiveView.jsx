@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Sparkles,
   CheckCircle2,
@@ -77,6 +77,15 @@ export function AiDetectiveView({
   const [dismissing, setDismissing] = useState(false);
   const [dismissPasscodeMatchId, setDismissPasscodeMatchId] = useState(null);
   const [dismissPasscodeError, setDismissPasscodeError] = useState('');
+
+  useEffect(() => {
+    if (!claimModalMatch) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !initiating) setClaimModalMatch(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [claimModalMatch, initiating]);
 
   const openItems = useMemo(
     () => items.filter((i) => i.status !== 'recovered'),

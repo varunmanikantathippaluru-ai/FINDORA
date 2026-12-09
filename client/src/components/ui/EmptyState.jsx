@@ -34,7 +34,7 @@ export function EmptyState({
         )
       )}
 
-      <h3 className="text-base font-semibold text-[#F5F7FB]">{title}</h3>
+      <h2 className="text-base font-semibold text-[#F5F7FB]">{title}</h2>
       <p className="text-xs sm:text-sm text-slate-400 mt-1.5 max-w-md leading-relaxed">
         {description}
       </p>

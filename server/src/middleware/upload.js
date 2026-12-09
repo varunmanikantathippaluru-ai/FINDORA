@@ -11,6 +11,8 @@ export const uploadSingleImage = multer({
   limits: {
     fileSize: MAX_FILE_SIZE_BYTES,
     files: 1,
+    fields: 20,
+    fieldSize: 8 * 1024,
   },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {

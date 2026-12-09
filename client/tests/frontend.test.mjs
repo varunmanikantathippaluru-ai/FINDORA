@@ -11,6 +11,7 @@ import {
   validateImageFile,
 } from '../src/utils/constants.js';
 import { formatTimestamp, formatRelativeTime } from '../src/utils/formatters.js';
+import { optimizeImageForUpload } from '../src/utils/imageOptimizer.js';
 
 const require = createRequire(import.meta.url);
 
@@ -27,6 +28,14 @@ test('validateImageFile enforces allowed MIME types and exact 4 MB ceiling', () 
     validateImageFile({ type: 'image/png', size: MAX_IMAGE_SIZE_BYTES + 1 }).ok,
     false
   );
+});
+
+test('optimizeImageForUpload returns small or non-browser files untouched safely', async () => {
+  const smallFile = { type: 'image/jpeg', size: 150_000, name: 'small.jpg' };
+  const largeFile = { type: 'image/jpeg', size: 1_500_000, name: 'large.jpg' };
+  assert.equal(await optimizeImageForUpload(smallFile), smallFile);
+  assert.equal(await optimizeImageForUpload(largeFile), largeFile);
+  assert.equal(await optimizeImageForUpload(null), null);
 });
 
 test('formatTimestamp and formatRelativeTime handle valid, missing, and invalid dates safely', () => {
@@ -141,13 +150,29 @@ test('FINDORA React views render cleanly in SSR with WCAG landmarks and zero pro
               photoAnalyzed: true,
               aiVisualAnalysis: { primaryColors: ['Blue'], searchTags: ['bottle'] }
             }];
+            const sampleVerification = {
+              id: 'ver-1',
+              matchId: 'match-1',
+              claimantName: 'Alex Claimant',
+              status: 'awaiting_human_review',
+              createdAt: '2026-12-09T10:00:00.000Z',
+              answersSubmittedAt: '2026-12-09T10:05:00.000Z',
+              reviewerName: 'Lead Investigator',
+              reviewerNotes: 'Verified unique cable marker.',
+              questions: [{ id: 'q1', question: 'What is taped around the USB-C cable?' }],
+              aiEvaluation: {
+                overallAlignmentScore: 92,
+                recommendation: 'strong_alignment',
+                summary: 'Claimant accurately described the yellow tape wrap.',
+              },
+            };
             return [
               renderToStaticMarkup(React.createElement(App)),
               renderToStaticMarkup(React.createElement(DashboardView, { stats: null, items: sampleItems, notifications: [], loading: false, onNavigate: () => {} })),
               renderToStaticMarkup(React.createElement(ReportItemView, { mode: 'lost', onNavigate: () => {} })),
               renderToStaticMarkup(React.createElement(ItemsRegistryView, { items: sampleItems, loading: false, onInvestigate: () => {}, onReanalyze: () => {}, onNavigate: () => {} })),
               renderToStaticMarkup(React.createElement(AiDetectiveView, { items: sampleItems, matches: [], loading: false, onInvestigateItem: () => {}, onInitiateVerification: () => {}, onDismissMatch: () => {} })),
-              renderToStaticMarkup(React.createElement(RecoveryManagementView, { matches: [], verifications: [], loading: false, onInitiateVerification: () => {}, onRefresh: () => {}, onNavigate: () => {} })),
+              renderToStaticMarkup(React.createElement(RecoveryManagementView, { matches: [], verifications: [sampleVerification], loading: false, onInitiateVerification: () => {}, onRefresh: () => {}, onNavigate: () => {} })),
               renderToStaticMarkup(React.createElement(NotificationsView, { notifications: [], loading: false, onMarkRead: () => {}, onMarkAllRead: () => {}, onNavigate: () => {} })),
               renderToStaticMarkup(React.createElement(PasscodeModal, { open: true, onClose: () => {}, onSubmit: () => {} })),
               renderToStaticMarkup(React.createElement(ConfirmDialog, { open: true, title: 'Confirm', description: 'Confirm step', onConfirm: () => {}, onCancel: () => {} }))
@@ -172,6 +197,8 @@ test('FINDORA React views render cleanly in SSR with WCAG landmarks and zero pro
     assert.match(html, /aria-label="Main navigation"/);
     assert.match(html, /role="dialog"/);
     assert.match(html, /FINDORA/);
+    assert.match(html, /Claimant accurately described the yellow tape wrap/);
+    assert.match(html, /Verified unique cable marker/);
     assert.equal(/TRACE AI|Gemini/i.test(html), false);
   } finally {
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);

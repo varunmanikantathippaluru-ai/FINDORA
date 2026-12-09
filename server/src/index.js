@@ -129,6 +129,7 @@ if (process.env.NODE_ENV !== 'test') {
   app.use('/api/items/lost', aiLimiter);
   app.use('/api/items/found', aiLimiter);
   app.use('/api/items/:id/analyze', aiLimiter);
+  app.use('/api/items/demo-seed', aiLimiter);
   app.use('/api/matches/investigate', aiLimiter);
   app.use('/api/verifications/initiate', aiLimiter);
   app.use('/api/verifications/:id/submit', aiLimiter);

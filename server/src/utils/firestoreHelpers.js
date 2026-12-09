@@ -1,4 +1,19 @@
+import { AppError } from './errors.js';
 import { sanitizePublicItem, toIsoString } from './sanitize.js';
+
+const VALID_DOC_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Validates route document IDs before passing to Firestore .doc(id)
+ * to prevent slash path traversal or 500 internal errors.
+ */
+export function assertValidDocId(id, label = 'Document') {
+  const clean = String(id || '').trim();
+  if (!VALID_DOC_ID_RE.test(clean)) {
+    throw new AppError(400, 'VALIDATION_ERROR', `Invalid ${label} ID format.`);
+  }
+  return clean;
+}
 
 /**
  * Batch-fetches item documents by ID and returns a Map of sanitized public items.

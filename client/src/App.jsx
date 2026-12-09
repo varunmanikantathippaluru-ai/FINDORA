@@ -339,13 +339,32 @@ export default function App() {
     [syncScopes]
   );
 
-  const pendingReviewsCount = useMemo(
-    () =>
-      verifications.filter(
-        (v) => v.status === 'awaiting_claimant_answers' || v.status === 'awaiting_human_review'
-      ).length,
-    [verifications]
+  const handleToggleCollapse = useCallback(() => {
+    setSidebarCollapsed((c) => !c);
+  }, []);
+
+  const handleCloseMobile = useCallback(() => {
+    setMobileMenuOpen(false);
+  }, []);
+
+  const handleRefreshRecovery = useCallback(
+    () => syncScopes(['stats', 'items', 'matches', 'verifications', 'notifications']),
+    [syncScopes]
   );
+
+  const handleReportError = useCallback((msg) => showToast('error', msg), [showToast]);
+
+  const pendingReviewsCount = useMemo(() => {
+    if (verifications.length > 0) {
+      return verifications.filter(
+        (v) => v.status === 'awaiting_claimant_answers' || v.status === 'awaiting_human_review'
+      ).length;
+    }
+    return (
+      (stats?.counts?.pipeline?.verificationPending || 0) +
+      (stats?.counts?.pipeline?.awaitingHumanReview || 0)
+    );
+  }, [verifications, stats]);
 
   const meta = TAB_META[activeTab] || TAB_META.dashboard;
   const authProtected = health?.services?.investigatorAuth?.configured;
@@ -367,9 +386,9 @@ export default function App() {
         health={health}
         investigatorActive={Boolean(investigatorPasscode)}
         collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onToggleCollapse={handleToggleCollapse}
         mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        onCloseMobile={handleCloseMobile}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -542,13 +561,11 @@ export default function App() {
                 verifications={verifications}
                 loading={loading}
                 onInitiateVerification={handleInitiateVerification}
-                onRefresh={() =>
-                  syncScopes(['stats', 'items', 'matches', 'verifications', 'notifications'])
-                }
+                onRefresh={handleRefreshRecovery}
                 onNavigate={setActiveTab}
                 passcode={investigatorPasscode}
                 onPasscodeChange={setInvestigatorPasscode}
-                onError={(msg) => showToast('error', msg)}
+                onError={handleReportError}
               />
             )}
 

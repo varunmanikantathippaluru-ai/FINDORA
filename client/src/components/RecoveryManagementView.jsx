@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -55,6 +55,19 @@ export function RecoveryManagementView({
   const [newClaimantContact, setNewClaimantContact] = useState('');
   const [initiatingClaim, setInitiatingClaim] = useState(false);
   const [initiateError, setInitiateError] = useState('');
+
+  useEffect(() => {
+    if (!claimantModal && !reviewDossier && !initiateMatchModal) return;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (pendingDecisionConfirm) return;
+      if (claimantModal) setClaimantModal(null);
+      else if (reviewDossier) setReviewDossier(null);
+      else if (initiateMatchModal) setInitiateMatchModal(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [claimantModal, reviewDossier, initiateMatchModal, pendingDecisionConfirm]);
 
   const pendingMatches = useMemo(
     () => matches.filter((m) => m.status === 'pending'),
@@ -346,15 +359,26 @@ export function RecoveryManagementView({
                         AI Alignment Assessment:{' '}
                         <span className="font-mono font-bold text-teal-brand">
                           {v.aiEvaluation.overallAlignmentScore}%
-                        </span>{' '}
-                        — {v.aiEvaluation.recommendationSummary}
+                        </span>
+                        {(v.aiEvaluation.summary ||
+                          v.aiEvaluation.recommendationSummary ||
+                          v.aiEvaluation.recommendation) && (
+                          <>
+                            {' — '}
+                            <span className="capitalize">
+                              {v.aiEvaluation.summary ||
+                                v.aiEvaluation.recommendationSummary ||
+                                String(v.aiEvaluation.recommendation).replace(/_/g, ' ')}
+                            </span>
+                          </>
+                        )}
                       </p>
                     )}
 
                     {v.reviewerNotes && (
                       <p className="text-xs text-slate-300 bg-[#0E1525] border border-white/[0.06] px-3 py-2 rounded-lg">
                         <strong className="text-slate-200">
-                          {v.reviewedBy || 'Investigator'}:
+                          {v.reviewerName || v.reviewedBy || 'Investigator'}:
                         </strong>{' '}
                         {v.reviewerNotes}
                       </p>
@@ -521,7 +545,7 @@ export function RecoveryManagementView({
                     htmlFor={`claim-q-${q.id}`}
                     className="block text-xs font-semibold text-slate-200"
                   >
-                    Q{idx + 1}. {q.prompt}
+                    Q{idx + 1}. {q.question || q.prompt}
                   </label>
                   <input
                     id={`claim-q-${q.id}`}
@@ -659,7 +683,9 @@ export function RecoveryManagementView({
                     </span>
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed">
-                    {reviewDossier.aiEvaluation.recommendationSummary}
+                    {reviewDossier.aiEvaluation.summary ||
+                      reviewDossier.aiEvaluation.recommendationSummary ||
+                      String(reviewDossier.aiEvaluation.recommendation || '').replace(/_/g, ' ')}
                   </p>
                 </div>
               )}
@@ -670,9 +696,11 @@ export function RecoveryManagementView({
                   Claimant Answers vs. Protected Evidence
                 </h4>
                 {(reviewDossier.questions || []).map((q, idx) => {
-                  const evalItem = reviewDossier.aiEvaluation?.questionEvaluations?.find(
-                    (e) => e.questionId === q.id
-                  );
+                  const evalList =
+                    reviewDossier.aiEvaluation?.perQuestionAssessment ||
+                    reviewDossier.aiEvaluation?.questionEvaluations ||
+                    [];
+                  const evalItem = evalList.find((e) => e.questionId === q.id);
                   return (
                     <div
                       key={q.id}
@@ -680,11 +708,14 @@ export function RecoveryManagementView({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#F5F7FB]">
-                          Q{idx + 1}. {q.prompt}
+                          Q{idx + 1}. {q.question || q.prompt}
                         </span>
                         {evalItem && (
                           <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/[0.06] text-slate-200 border border-white/[0.08] capitalize">
-                            {evalItem.verdict} ({evalItem.alignmentScore}%)
+                            {evalItem.verdict}
+                            {evalItem.alignmentScore !== undefined
+                              ? ` (${evalItem.alignmentScore}%)`
+                              : ''}
                           </span>
                         )}
                       </div>
@@ -692,8 +723,10 @@ export function RecoveryManagementView({
                         <strong className="text-slate-200">Claimant answered:</strong>{' '}
                         {reviewDossier.claimantAnswers?.[q.id] || 'No answer submitted'}
                       </p>
-                      {evalItem?.note && (
-                        <p className="text-[11px] text-slate-400">{evalItem.note}</p>
+                      {(evalItem?.reasoning || evalItem?.note) && (
+                        <p className="text-[11px] text-slate-400">
+                          {evalItem.reasoning || evalItem.note}
+                        </p>
                       )}
                     </div>
                   );

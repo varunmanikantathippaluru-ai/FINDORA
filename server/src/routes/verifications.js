@@ -7,7 +7,7 @@ import {
   sanitizeVerificationForClaimant,
   toIsoString,
 } from '../utils/sanitize.js';
-import { fetchPublicItemsByIds } from '../utils/firestoreHelpers.js';
+import { assertValidDocId, fetchPublicItemsByIds } from '../utils/firestoreHelpers.js';
 import { assertInvestigatorAccess } from '../middleware/auth.js';
 import {
   generateVerificationQuestionsWithGemini,
@@ -28,7 +28,14 @@ const initiateSchema = z.object({
 });
 
 const submitAnswersSchema = z.object({
-  answers: z.record(z.string().trim().min(1, 'Answer cannot be empty').max(1000)),
+  answers: z
+    .record(
+      z.string().trim().min(1).max(40),
+      z.string().trim().min(1, 'Answer cannot be empty').max(1000)
+    )
+    .refine((obj) => Object.keys(obj).length >= 1 && Object.keys(obj).length <= 10, {
+      message: 'Answers payload must contain between 1 and 10 entries.',
+    }),
 });
 
 const reviewSchema = z.object({
@@ -57,7 +64,9 @@ async function attachPublicContext(db, verificationDocs, preloadedItems = null) 
       id: docId,
       createdAt: toIsoString(data.createdAt),
       updatedAt: toIsoString(data.updatedAt),
+      answersSubmittedAt: toIsoString(data.answersSubmittedAt),
       reviewedAt: toIsoString(data.reviewedAt),
+      recoveredAt: toIsoString(data.recoveredAt),
     });
 
     return {
@@ -86,8 +95,9 @@ router.get(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
+    const verificationId = assertValidDocId(req.params.id, 'Verification');
     const db = getDb();
-    const doc = await db.collection(VERIFICATIONS_COLLECTION).doc(req.params.id).get();
+    const doc = await db.collection(VERIFICATIONS_COLLECTION).doc(verificationId).get();
     if (!doc.exists) {
       throw new AppError(404, 'VERIFICATION_NOT_FOUND', 'Verification case not found.');
     }
@@ -104,9 +114,10 @@ router.get(
   '/:id/review-dossier',
   asyncHandler(async (req, res) => {
     assertInvestigatorAccess(req);
+    const verificationId = assertValidDocId(req.params.id, 'Verification');
 
     const db = getDb();
-    const doc = await db.collection(VERIFICATIONS_COLLECTION).doc(req.params.id).get();
+    const doc = await db.collection(VERIFICATIONS_COLLECTION).doc(verificationId).get();
     if (!doc.exists) {
       throw new AppError(404, 'VERIFICATION_NOT_FOUND', 'Verification case not found.');
     }
@@ -123,7 +134,9 @@ router.get(
         id: doc.id,
         createdAt: toIsoString(data.createdAt),
         updatedAt: toIsoString(data.updatedAt),
+        answersSubmittedAt: toIsoString(data.answersSubmittedAt),
         reviewedAt: toIsoString(data.reviewedAt),
+        recoveredAt: toIsoString(data.recoveredAt),
         lostItem: lostDoc.exists ? sanitizePublicItem({ ...lostDoc.data(), id: lostDoc.id }) : null,
         foundItem: foundDoc.exists
           ? sanitizePublicItem({ ...foundDoc.data(), id: foundDoc.id })
@@ -141,7 +154,8 @@ router.post(
       throw new AppError(400, 'VALIDATION_ERROR', 'Invalid verification request.', parsed.error.flatten());
     }
 
-    const { matchId, claimantName, claimantContact } = parsed.data;
+    const { matchId: rawMatchId, claimantName, claimantContact } = parsed.data;
+    const matchId = assertValidDocId(rawMatchId, 'Match');
     const db = getDb();
 
     const matchRef = db.collection(MATCHES_COLLECTION).doc(matchId);
@@ -151,6 +165,13 @@ router.post(
     }
 
     const match = matchSnap.data();
+    if (match.status === 'dismissed' || match.status === 'recovered') {
+      throw new AppError(
+        409,
+        'MATCH_NOT_ELIGIBLE',
+        'Verification cannot be initiated for a dismissed or recovered match.'
+      );
+    }
 
     const existingSnap = await db
       .collection(VERIFICATIONS_COLLECTION)
@@ -251,8 +272,9 @@ router.post(
       throw new AppError(400, 'VALIDATION_ERROR', 'Please answer all verification questions.', parsed.error.flatten());
     }
 
+    const verificationId = assertValidDocId(req.params.id, 'Verification');
     const db = getDb();
-    const ref = db.collection(VERIFICATIONS_COLLECTION).doc(req.params.id);
+    const ref = db.collection(VERIFICATIONS_COLLECTION).doc(verificationId);
     const snap = await ref.get();
     if (!snap.exists) {
       throw new AppError(404, 'VERIFICATION_NOT_FOUND', 'Verification record not found.');
@@ -261,6 +283,13 @@ router.post(
     const verification = snap.data();
     if (verification.status === 'approved' || verification.status === 'recovered') {
       throw new AppError(400, 'ALREADY_APPROVED', 'This claim has already been approved.');
+    }
+    if (verification.status === 'rejected') {
+      throw new AppError(
+        409,
+        'CLAIM_CLOSED',
+        'Rejected verification claims are closed and cannot accept further answers.'
+      );
     }
 
     const missingQuestion = (verification.questions || []).find(
@@ -286,6 +315,7 @@ router.post(
       aiEvaluation,
       status: 'awaiting_human_review',
       requiresHumanApproval: true,
+      answersSubmittedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
 
@@ -309,6 +339,7 @@ router.post(
         aiEvaluation,
         status: 'awaiting_human_review',
         requiresHumanApproval: true,
+        answersSubmittedAt: nowIso,
         updatedAt: nowIso,
       },
     ]);
@@ -390,9 +421,10 @@ router.post(
       throw new AppError(400, 'VALIDATION_ERROR', 'Invalid review payload.', parsed.error.flatten());
     }
 
+    const verificationId = assertValidDocId(req.params.id, 'Verification');
     const { decision, reviewerName, reviewerNotes } = parsed.data;
     const db = getDb();
-    const ref = db.collection(VERIFICATIONS_COLLECTION).doc(req.params.id);
+    const ref = db.collection(VERIFICATIONS_COLLECTION).doc(verificationId);
     const snap = await ref.get();
     if (!snap.exists) {
       throw new AppError(404, 'VERIFICATION_NOT_FOUND', 'Verification record not found.');
@@ -429,6 +461,7 @@ router.post(
       reviewerName,
       reviewerNotes,
       reviewedAt: FieldValue.serverTimestamp(),
+      ...(decision === 'mark_recovered' ? { recoveredAt: FieldValue.serverTimestamp() } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
 
@@ -477,6 +510,7 @@ router.post(
         reviewerName,
         reviewerNotes,
         reviewedAt: nowIso,
+        ...(decision === 'mark_recovered' ? { recoveredAt: nowIso } : {}),
         updatedAt: nowIso,
       },
     ]);

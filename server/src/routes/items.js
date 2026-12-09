@@ -4,6 +4,7 @@ import { getDb, FieldValue } from '../config/firebase.js';
 import { isGeminiConfigured } from '../config/gemini.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { sanitizePublicItem, toIsoString } from '../utils/sanitize.js';
+import { assertValidDocId } from '../utils/firestoreHelpers.js';
 import {
   uploadSingleImage,
   validateImageBuffer,
@@ -93,7 +94,7 @@ export function filterAndPaginateItems(rawItems, { type, category, status, q, li
     items = items.filter((item) => item.status === status);
   }
   if (q && String(q).trim()) {
-    const needle = String(q).trim().toLowerCase();
+    const needle = String(q).trim().slice(0, 120).toLowerCase();
     items = items.filter((item) => {
       const haystack = [
         item.title,
@@ -196,8 +197,9 @@ router.get(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
+    const itemId = assertValidDocId(req.params.id, 'Item');
     const db = getDb();
-    const doc = await db.collection(COLLECTION).doc(req.params.id).get();
+    const doc = await db.collection(COLLECTION).doc(itemId).get();
     if (!doc.exists) {
       throw new AppError(404, 'ITEM_NOT_FOUND', 'Item report not found.');
     }
@@ -349,8 +351,15 @@ router.post(
   '/:id/analyze',
   uploadSingleImage,
   asyncHandler(async (req, res) => {
+    let itemId;
+    try {
+      itemId = assertValidDocId(req.params.id, 'Item');
+    } catch (err) {
+      discardUploadedFileBuffer(req.file);
+      throw err;
+    }
     const db = getDb();
-    const ref = db.collection(COLLECTION).doc(req.params.id);
+    const ref = db.collection(COLLECTION).doc(itemId);
     const doc = await ref.get();
     if (!doc.exists) {
       discardUploadedFileBuffer(req.file);

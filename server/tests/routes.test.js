@@ -349,9 +349,30 @@ test('End-to-end HTTP routes: reporting, duplicate detection, photo preservation
     assert.equal(invJson.matches[0].overallScore, 86);
     const matchId = invJson.matches[0].id;
 
+    // Filtered matches query must succeed without requiring a composite Firestore index
+    const pendingMatchesRes = await fetch(`${srv.baseUrl}/api/matches?status=pending`);
+    assert.equal(pendingMatchesRes.status, 200);
+    assert.equal((await pendingMatchesRes.json()).matches.length, 1);
+
     // Invalid match status filter returns 400
     const badMatchesFilter = await fetch(`${srv.baseUrl}/api/matches?status=bogus`);
     assert.equal(badMatchesFilter.status, 400);
+
+    // Malformed document IDs with slashes or invalid characters return 400 VALIDATION_ERROR (never 500)
+    for (const badEndpoint of [
+      '/api/items/bad%2Fid',
+      '/api/verifications/bad%2Fid',
+      '/api/matches/bad%2Fid/dismiss',
+      '/api/notifications/bad%2Fid/read',
+    ]) {
+      const method = badEndpoint.includes('/dismiss') || badEndpoint.includes('/read') ? 'PATCH' : 'GET';
+      const badRes = await fetch(`${srv.baseUrl}${badEndpoint}`, {
+        method,
+        headers: { 'x-investigator-passcode': 'secure-review-pass' },
+      });
+      assert.equal(badRes.status, 400);
+      assert.equal((await badRes.json()).error.code, 'VALIDATION_ERROR');
+    }
 
     // Filtered items query
     const filteredItemsRes = await fetch(
@@ -497,6 +518,85 @@ test('End-to-end HTTP routes: reporting, duplicate detection, photo preservation
     const itemFoundNow = await (await fetch(`${srv.baseUrl}/api/items/${foundJson.item.id}`)).json();
     assert.equal(itemLostNow.item.status, 'recovered');
     assert.equal(itemFoundNow.item.status, 'recovered');
+
+    // Cannot initiate verification on an already recovered or dismissed match
+    const closedInitRes = await fetch(`${srv.baseUrl}/api/verifications/initiate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        matchId: `${lostJson.item.id}_${foundJson.item.id}`,
+        claimantName: 'Second Claimant',
+        claimantContact: 'second@example.test',
+      }),
+    });
+    assert.equal(closedInitRes.status, 409);
+    assert.equal((await closedInitRes.json()).error.code, 'MATCH_NOT_ELIGIBLE');
+
+    // Rejected verification cannot accept re-submitted claimant answers (409 CLAIM_CLOSED)
+    const found2Form = new FormData();
+    found2Form.append('title', 'Found Navy Headphones Case');
+    found2Form.append('category', 'Electronics');
+    found2Form.append('description', 'Found Sony headphones inside dark travel case at Gate B12.');
+    found2Form.append('eventDate', '2026-12-09');
+    found2Form.append('location', 'Central Terminal Gate B12');
+    found2Form.append('privateObservations', 'Yellow tape on USB-C cable inside pocket.');
+    found2Form.append('reporterName', 'Terminal Desk');
+    found2Form.append('reporterContact', 'desk2@example.test');
+    const found2Res = await fetch(`${srv.baseUrl}/api/items/found`, {
+      method: 'POST',
+      body: found2Form,
+    });
+    assert.equal(found2Res.status, 201);
+
+    const lost2Id = dupJson.item.id;
+    const inv2Res = await fetch(`${srv.baseUrl}/api/matches/investigate/${lost2Id}`, {
+      method: 'POST',
+    });
+    assert.equal(inv2Res.status, 200);
+    const inv2Json = await inv2Res.json();
+    assert.equal(inv2Json.matches.length, 1);
+    const match2Id = inv2Json.matches[0].id;
+
+    // Create verification on match2, submit answers, then reject
+    const ver2Init = await (
+      await fetch(`${srv.baseUrl}/api/verifications/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          matchId: match2Id,
+          claimantName: 'Fake Claimant',
+          claimantContact: 'fake@example.test',
+        }),
+      })
+    ).json();
+    const ver2Id = ver2Init.verification.id;
+    assert.ok(ver2Init.verification.questions[0].question);
+
+    await fetch(`${srv.baseUrl}/api/verifications/${ver2Id}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers: { q1: 'wrong', q2: 'wrong' } }),
+    });
+
+    const rejectRes = await fetch(`${srv.baseUrl}/api/verifications/${ver2Id}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-investigator-passcode': 'secure-review-pass',
+      },
+      body: JSON.stringify({ decision: 'reject', reviewerName: 'Inspector' }),
+    });
+    assert.equal(rejectRes.status, 200);
+    assert.equal((await rejectRes.json()).verification.status, 'rejected');
+
+    // Resubmitting answers to rejected claim must fail 409 CLAIM_CLOSED
+    const resubmitRejected = await fetch(`${srv.baseUrl}/api/verifications/${ver2Id}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers: { q1: 'Silver guitar pick', q2: 'Yellow tape' } }),
+    });
+    assert.equal(resubmitRejected.status, 409);
+    assert.equal((await resubmitRejected.json()).error.code, 'CLAIM_CLOSED');
   } finally {
     setDbForTest(null);
     setGeminiClientForTest(null);

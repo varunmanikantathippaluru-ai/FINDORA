@@ -136,7 +136,7 @@ export function NotificationsView({
                           aria-label="Unread alert"
                         />
                       )}
-                      <h4 className="text-sm font-semibold text-[#F5F7FB]">{n.title}</h4>
+                      <h2 className="text-sm font-semibold text-[#F5F7FB]">{n.title}</h2>
                       {n.isDemo && <DemoBadge />}
                     </div>
                     <p className="text-xs text-slate-300 leading-relaxed">{n.message}</p>

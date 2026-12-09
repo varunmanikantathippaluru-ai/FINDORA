@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client.js';
 import { ITEM_CATEGORIES, validateImageFile } from '../utils/constants.js';
+import { optimizeImageForUpload } from '../utils/imageOptimizer.js';
 
 export function ReportItemView({ mode = 'lost', onCreated, onNavigate }) {
   const isLost = mode === 'lost';
@@ -40,7 +41,7 @@ export function ReportItemView({ mode = 'lost', onCreated, onNavigate }) {
   const [error, setError] = useState('');
   const [resultSummary, setResultSummary] = useState(null);
 
-  function handleFileSelect(file) {
+  async function handleFileSelect(file) {
     setError('');
     if (!file) return;
 
@@ -50,10 +51,11 @@ export function ReportItemView({ mode = 'lost', onCreated, onNavigate }) {
       return;
     }
 
-    setImageFile(file);
+    const optimized = await optimizeImageForUpload(file);
+    setImageFile(optimized);
     const reader = new FileReader();
     reader.onload = (e) => setImagePreview(e.target?.result || null);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(optimized);
   }
 
   function clearImage() {

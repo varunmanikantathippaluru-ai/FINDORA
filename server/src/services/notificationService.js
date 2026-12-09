@@ -1,6 +1,7 @@
 import { getDb, FieldValue } from '../config/firebase.js';
 import { AppError } from '../utils/errors.js';
 import { toIsoString } from '../utils/sanitize.js';
+import { assertValidDocId } from '../utils/firestoreHelpers.js';
 
 const COLLECTION = 'notifications';
 
@@ -81,10 +82,7 @@ export async function listNotifications(limit = 50) {
 }
 
 export async function markNotificationRead(id, dbOverride = null) {
-  const cleanId = String(id || '').trim();
-  if (!cleanId) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Notification ID is required.');
-  }
+  const cleanId = assertValidDocId(id, 'Notification');
   const db = dbOverride || getDb();
   const ref = db.collection(COLLECTION).doc(cleanId);
   const snap = await ref.get();

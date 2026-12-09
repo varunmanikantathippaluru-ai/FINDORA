@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { getDb, FieldValue } from '../config/firebase.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { sanitizePublicItem, toIsoString } from '../utils/sanitize.js';
-import { fetchPublicItemsByIds } from '../utils/firestoreHelpers.js';
+import { assertValidDocId, fetchPublicItemsByIds } from '../utils/firestoreHelpers.js';
 import { assertInvestigatorAccess } from '../middleware/auth.js';
 import {
   investigateMatchesWithGemini,
@@ -57,13 +57,19 @@ router.get(
     }
     const parsedLimit = Math.min(100, Math.max(1, Number(limit) || 100));
 
-    let query = db.collection(MATCHES_COLLECTION);
-    if (cleanStatus !== 'all') {
-      query = query.where('status', '==', cleanStatus);
-    }
+    // Single-field orderBy avoids composite index requirement while status filtering runs safely in memory
+    const snap = await db
+      .collection(MATCHES_COLLECTION)
+      .orderBy('overallScore', 'desc')
+      .limit(100)
+      .get();
 
-    const snap = await query.orderBy('overallScore', 'desc').limit(parsedLimit).get();
-    const matches = await hydrateMatches(db, snap.docs);
+    const filteredDocs =
+      cleanStatus === 'all'
+        ? snap.docs
+        : snap.docs.filter((doc) => doc.data()?.status === cleanStatus);
+
+    const matches = await hydrateMatches(db, filteredDocs.slice(0, parsedLimit));
 
     res.json({ matches });
   })
@@ -72,8 +78,9 @@ router.get(
 router.post(
   '/investigate/:itemId',
   asyncHandler(async (req, res) => {
+    const itemId = assertValidDocId(req.params.itemId, 'Item');
     const db = getDb();
-    const sourceDoc = await db.collection(ITEMS_COLLECTION).doc(req.params.itemId).get();
+    const sourceDoc = await db.collection(ITEMS_COLLECTION).doc(itemId).get();
 
     if (!sourceDoc.exists) {
       throw new AppError(404, 'ITEM_NOT_FOUND', 'Source item report not found.');
@@ -222,9 +229,10 @@ router.patch(
   '/:matchId/dismiss',
   asyncHandler(async (req, res) => {
     assertInvestigatorAccess(req);
+    const matchId = assertValidDocId(req.params.matchId, 'Match');
 
     const db = getDb();
-    const ref = db.collection(MATCHES_COLLECTION).doc(req.params.matchId);
+    const ref = db.collection(MATCHES_COLLECTION).doc(matchId);
     const doc = await ref.get();
     if (!doc.exists) {
       throw new AppError(404, 'MATCH_NOT_FOUND', 'Match record not found.');
