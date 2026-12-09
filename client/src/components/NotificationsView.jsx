@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Bell,
   Sparkles,
@@ -21,12 +21,19 @@ export function NotificationsView({
 }) {
   const [filter, setFilter] = useState('all');
 
-  const filtered = notifications.filter((n) => {
-    if (filter === 'all') return true;
-    return n.type === filter;
-  });
+  const filtered = useMemo(
+    () =>
+      notifications.filter((n) => {
+        if (filter === 'all') return true;
+        return n.type === filter;
+      }),
+    [notifications, filter]
+  );
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
 
   const typeMeta = {
     new_match: {
@@ -58,7 +65,7 @@ export function NotificationsView({
   return (
     <div className="max-w-4xl mx-auto space-y-5 animate-fade-in">
       <div className="surface-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter notifications">
           {[
             { id: 'all', label: 'All Alerts' },
             { id: 'new_match', label: 'Potential Matches' },
@@ -68,6 +75,8 @@ export function NotificationsView({
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={filter === tab.id}
               onClick={() => setFilter(tab.id)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors btn-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#54D6C7] ${
                 filter === tab.id

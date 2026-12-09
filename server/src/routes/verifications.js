@@ -7,12 +7,14 @@ import {
   sanitizeVerificationForClaimant,
   toIsoString,
 } from '../utils/sanitize.js';
+import { fetchPublicItemsByIds } from '../utils/firestoreHelpers.js';
 import { assertInvestigatorAccess } from '../middleware/auth.js';
 import {
   generateVerificationQuestionsWithGemini,
   evaluateClaimWithGemini,
 } from '../services/aiDetectiveService.js';
 import { createNotification } from '../services/notificationService.js';
+import { invalidateDashboardStatsCache } from './dashboard.js';
 
 const router = Router();
 const VERIFICATIONS_COLLECTION = 'verifications';
@@ -35,40 +37,24 @@ const reviewSchema = z.object({
   reviewerNotes: z.string().trim().max(1000).optional().default(''),
 });
 
-async function attachPublicContext(verificationDocs) {
-  const db = getDb();
-  const itemIds = new Set();
-  verificationDocs.forEach((doc) => {
-    const d = doc.data();
-    if (d.lostItemId) itemIds.add(d.lostItemId);
-    if (d.foundItemId) itemIds.add(d.foundItemId);
-  });
-
-  const itemMap = new Map();
-  if (itemIds.size > 0) {
-    const refs = Array.from(itemIds).map((id) => db.collection(ITEMS_COLLECTION).doc(id));
-    const snaps = await db.getAll(...refs);
-    snaps.forEach((snap) => {
-      if (snap.exists) {
-        const raw = snap.data();
-        itemMap.set(
-          snap.id,
-          sanitizePublicItem({
-            ...raw,
-            id: snap.id,
-            createdAt: toIsoString(raw.createdAt),
-            updatedAt: toIsoString(raw.updatedAt),
-          })
-        );
-      }
+async function attachPublicContext(db, verificationDocs, preloadedItems = null) {
+  let itemMap = preloadedItems;
+  if (!itemMap) {
+    const itemIds = new Set();
+    verificationDocs.forEach((doc) => {
+      const d = typeof doc.data === 'function' ? doc.data() : doc;
+      if (d.lostItemId) itemIds.add(d.lostItemId);
+      if (d.foundItemId) itemIds.add(d.foundItemId);
     });
+    itemMap = await fetchPublicItemsByIds(db, itemIds);
   }
 
   return verificationDocs.map((doc) => {
-    const data = doc.data();
+    const data = typeof doc.data === 'function' ? doc.data() : doc;
+    const docId = doc.id || data.id;
     const safe = sanitizeVerificationForClaimant({
       ...data,
-      id: doc.id,
+      id: docId,
       createdAt: toIsoString(data.createdAt),
       updatedAt: toIsoString(data.updatedAt),
       reviewedAt: toIsoString(data.reviewedAt),
@@ -92,7 +78,7 @@ router.get(
       .limit(100)
       .get();
 
-    const verifications = await attachPublicContext(snap.docs);
+    const verifications = await attachPublicContext(db, snap.docs);
     res.json({ verifications });
   })
 );
@@ -105,7 +91,7 @@ router.get(
     if (!doc.exists) {
       throw new AppError(404, 'VERIFICATION_NOT_FOUND', 'Verification case not found.');
     }
-    const [enriched] = await attachPublicContext([doc]);
+    const [enriched] = await attachPublicContext(db, [doc]);
     res.json({ verification: enriched });
   })
 );
@@ -173,7 +159,7 @@ router.post(
       .get();
 
     if (!existingSnap.empty) {
-      const [existing] = await attachPublicContext([existingSnap.docs[0]]);
+      const [existing] = await attachPublicContext(db, [existingSnap.docs[0]]);
       return res.json({ verification: existing, reused: true });
     }
 
@@ -196,6 +182,7 @@ router.post(
 
     const verificationRef = db.collection(VERIFICATIONS_COLLECTION).doc();
     const isDemo = Boolean(match.isDemo || lostItem.isDemo || foundItem.isDemo);
+    const nowIso = new Date().toISOString();
 
     const record = {
       id: verificationRef.id,
@@ -222,12 +209,14 @@ router.post(
       updatedAt: FieldValue.serverTimestamp(),
     };
 
-    await verificationRef.set(record);
-    await matchRef.update({
+    const batch = db.batch();
+    batch.set(verificationRef, record);
+    batch.update(matchRef, {
       status: 'verification_pending',
       verificationId: verificationRef.id,
       updatedAt: FieldValue.serverTimestamp(),
     });
+    await batch.commit();
 
     await createNotification({
       type: 'verification_request',
@@ -239,9 +228,17 @@ router.post(
       severity: 'medium',
       isDemo,
     });
+    invalidateDashboardStatsCache();
 
-    const saved = await verificationRef.get();
-    const [enriched] = await attachPublicContext([saved]);
+    const preloadedMap = new Map([
+      [lostItem.id, sanitizePublicItem({ ...lostItem, createdAt: toIsoString(lostItem.createdAt), updatedAt: toIsoString(lostItem.updatedAt) })],
+      [foundItem.id, sanitizePublicItem({ ...foundItem, createdAt: toIsoString(foundItem.createdAt), updatedAt: toIsoString(foundItem.updatedAt) })],
+    ]);
+    const [enriched] = await attachPublicContext(
+      db,
+      [{ ...record, createdAt: nowIso, updatedAt: nowIso }],
+      preloadedMap
+    );
     res.status(201).json({ verification: enriched });
   })
 );
@@ -283,6 +280,7 @@ router.post(
       claimantAnswers: parsed.data.answers,
     });
 
+    const nowIso = new Date().toISOString();
     await ref.update({
       claimantAnswers: parsed.data.answers,
       aiEvaluation,
@@ -301,9 +299,19 @@ router.post(
       severity: 'high',
       isDemo: Boolean(verification.isDemo),
     });
+    invalidateDashboardStatsCache();
 
-    const updated = await ref.get();
-    const [enriched] = await attachPublicContext([updated]);
+    const [enriched] = await attachPublicContext(db, [
+      {
+        ...verification,
+        id: snap.id,
+        claimantAnswers: parsed.data.answers,
+        aiEvaluation,
+        status: 'awaiting_human_review',
+        requiresHumanApproval: true,
+        updatedAt: nowIso,
+      },
+    ]);
     res.json({ verification: enriched });
   })
 );
@@ -446,6 +454,7 @@ router.post(
       }
     }
 
+    const nowIso = new Date().toISOString();
     await batch.commit();
 
     await createNotification({
@@ -458,9 +467,19 @@ router.post(
       severity: notifSeverity,
       isDemo: Boolean(verification.isDemo),
     });
+    invalidateDashboardStatsCache();
 
-    const updated = await ref.get();
-    const [enriched] = await attachPublicContext([updated]);
+    const [enriched] = await attachPublicContext(db, [
+      {
+        ...verification,
+        id: snap.id,
+        status: nextVerificationStatus,
+        reviewerName,
+        reviewerNotes,
+        reviewedAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ]);
     res.json({ verification: enriched });
   })
 );

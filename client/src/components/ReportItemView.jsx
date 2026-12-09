@@ -14,18 +14,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { api } from '../api/client.js';
-
-const CATEGORIES = [
-  'Electronics',
-  'Bags & Luggage',
-  'Wallets & IDs',
-  'Keys & Access',
-  'Jewelry & Watches',
-  'Clothing & Accessories',
-  'Drinkware & Gear',
-  'Documents',
-  'Other',
-];
+import { ITEM_CATEGORIES, validateImageFile } from '../utils/constants.js';
 
 export function ReportItemView({ mode = 'lost', onCreated, onNavigate }) {
   const isLost = mode === 'lost';
@@ -55,13 +44,9 @@ export function ReportItemView({ mode = 'lost', onCreated, onNavigate }) {
     setError('');
     if (!file) return;
 
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.type)) {
-      setError('Please upload a valid JPEG, PNG, or WebP photograph.');
-      return;
-    }
-    if (file.size > 4 * 1024 * 1024) {
-      setError('Photograph must be under 4 MB.');
+    const validation = validateImageFile(file);
+    if (!validation.ok) {
+      setError(validation.error);
       return;
     }
 
@@ -339,7 +324,7 @@ export function ReportItemView({ mode = 'lost', onCreated, onNavigate }) {
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                   className={inputClass}
                 >
-                  {CATEGORIES.map((c) => (
+                  {ITEM_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>

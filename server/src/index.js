@@ -7,6 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 
+import { isServerlessRuntime as checkServerlessRuntime } from './config/env.js';
 import healthRouter from './routes/health.js';
 import dashboardRouter from './routes/dashboard.js';
 import itemsRouter from './routes/items.js';
@@ -24,12 +25,7 @@ const resolvedFilename =
 const resolvedDirname =
   typeof __dirname !== 'undefined' ? __dirname : path.dirname(resolvedFilename);
 
-export const isServerlessRuntime = Boolean(
-  process.env.NETLIFY ||
-    process.env.AWS_LAMBDA_FUNCTION_NAME ||
-    process.env.LAMBDA_TASK_ROOT ||
-    process.env.SERVERLESS
-);
+export const isServerlessRuntime = checkServerlessRuntime();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 8080;
@@ -140,6 +136,12 @@ if (process.env.NODE_ENV !== 'test') {
   app.use('/api/verifications/:id/review', authReviewLimiter);
   app.use('/api/matches/:matchId/dismiss', authReviewLimiter);
 }
+
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  next();
+});
 
 app.use('/api/health', healthRouter);
 app.use('/api/dashboard', dashboardRouter);

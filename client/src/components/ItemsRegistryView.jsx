@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   Sparkles,
@@ -26,6 +26,7 @@ import {
 import { StatusBadge, DemoBadge } from './StatusBadge.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
 import { CardGridSkeleton } from './ui/Skeletons.jsx';
+import { validateImageFile } from '../utils/constants.js';
 
 const CATEGORY_ICONS = {
   Electronics: Laptop,
@@ -74,27 +75,31 @@ export function ItemsRegistryView({
     setQuery('');
   }
 
-  const filtered = items.filter((item) => {
-    if (typeFilter !== 'all' && item.type !== typeFilter) return false;
-    if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-    if (query.trim()) {
-      const q = query.trim().toLowerCase();
-      const text = [
-        item.title,
-        item.category,
-        item.description,
-        item.location,
-        item.aiVisualAnalysis?.summary,
-        ...(item.aiVisualAnalysis?.primaryColors || []),
-        ...(item.aiVisualAnalysis?.searchTags || []),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      if (!text.includes(q)) return false;
-    }
-    return true;
-  });
+  const filtered = useMemo(
+    () =>
+      items.filter((item) => {
+        if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+        if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+        if (query.trim()) {
+          const q = query.trim().toLowerCase();
+          const text = [
+            item.title,
+            item.category,
+            item.description,
+            item.location,
+            item.aiVisualAnalysis?.summary,
+            ...(item.aiVisualAnalysis?.primaryColors || []),
+            ...(item.aiVisualAnalysis?.searchTags || []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!text.includes(q)) return false;
+        }
+        return true;
+      }),
+    [items, typeFilter, statusFilter, query]
+  );
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -564,12 +569,9 @@ export function ItemsRegistryView({
                       e.target.value = '';
                       setReanalyzeError('');
                       if (!file) return;
-                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-                        setReanalyzeError('Please select a valid JPEG, PNG, or WebP photograph.');
-                        return;
-                      }
-                      if (file.size > 4 * 1024 * 1024) {
-                        setReanalyzeError('Photograph must be under 4 MB.');
+                      const check = validateImageFile(file);
+                      if (!check.ok) {
+                        setReanalyzeError(check.error);
                         return;
                       }
                       const reader = new FileReader();

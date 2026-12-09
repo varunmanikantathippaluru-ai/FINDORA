@@ -11,6 +11,7 @@ import {
 } from '../middleware/upload.js';
 import { analyzeItemWithGemini } from '../services/aiDetectiveService.js';
 import { createNotification } from '../services/notificationService.js';
+import { invalidateDashboardStatsCache } from './dashboard.js';
 
 const router = Router();
 const COLLECTION = 'items';
@@ -277,12 +278,12 @@ async function handleCreateReport(req, res, reportType) {
     updatedAt: FieldValue.serverTimestamp(),
   };
 
-  // Bounded duplicate awareness check against recent same-type reports
-  const existingTypeSnap = await db
-    .collection(COLLECTION)
-    .where('type', '==', reportType)
-    .limit(50)
-    .get();
+  const nowIso = new Date().toISOString();
+  const [existingTypeSnap] = await Promise.all([
+    db.collection(COLLECTION).where('type', '==', reportType).limit(50).get(),
+    docRef.set(record),
+  ]);
+
   const existingSameType = existingTypeSnap.docs.map((d) =>
     sanitizePublicItem(serializeItemDoc(d))
   );
@@ -297,8 +298,6 @@ async function handleCreateReport(req, res, reportType) {
     existingSameType
   );
 
-  await docRef.set(record);
-
   await createNotification({
     type: 'case_activity',
     title: `New ${reportType === 'lost' ? 'Lost' : 'Found'} Report Filed`,
@@ -306,10 +305,14 @@ async function handleCreateReport(req, res, reportType) {
     relatedItemId: itemId,
     severity: 'info',
   });
+  invalidateDashboardStatsCache();
 
-  const saved = await docRef.get();
   res.status(201).json({
-    item: sanitizePublicItem(serializeItemDoc(saved)),
+    item: sanitizePublicItem({
+      ...record,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    }),
     possibleDuplicates,
     duplicateWarning:
       possibleDuplicates.length > 0
@@ -385,17 +388,29 @@ router.post(
       discardUploadedFileBuffer(req.file);
     }
 
+    const updatedPhotoAnalyzed = Boolean(item.photoAnalyzed || aiVisualAnalysis.analyzedWithImage);
+    const updatedAtIso = new Date().toISOString();
+
     await ref.update({
       aiVisualAnalysis,
-      photoAnalyzed: Boolean(item.photoAnalyzed || aiVisualAnalysis.analyzedWithImage),
+      photoAnalyzed: updatedPhotoAnalyzed,
       aiAnalysisStatus: 'completed',
       aiAnalysisError: null,
       updatedAt: FieldValue.serverTimestamp(),
     });
+    invalidateDashboardStatsCache();
 
-    const updated = await ref.get();
     res.json({
-      item: sanitizePublicItem(serializeItemDoc(updated)),
+      item: sanitizePublicItem({
+        ...item,
+        id: doc.id,
+        aiVisualAnalysis,
+        photoAnalyzed: updatedPhotoAnalyzed,
+        aiAnalysisStatus: 'completed',
+        aiAnalysisError: null,
+        createdAt: toIsoString(item.createdAt),
+        updatedAt: updatedAtIso,
+      }),
       preservedPhotoProfile: false,
     });
   })
@@ -548,6 +563,7 @@ router.post(
       severity: 'info',
       isDemo: true,
     });
+    invalidateDashboardStatsCache();
 
     res.status(201).json({
       seeded: true,

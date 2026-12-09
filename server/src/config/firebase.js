@@ -74,7 +74,22 @@ function initFirebase() {
 
 initFirebase();
 
+let testDbOverride = null;
+
+/**
+ * Test-only Firestore stub injector. Ignored outside NODE_ENV === 'test'.
+ */
+export function setDbForTest(mockDb) {
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('setDbForTest is restricted to NODE_ENV=test');
+  }
+  testDbOverride = mockDb || null;
+}
+
 export function getDb() {
+  if (process.env.NODE_ENV === 'test' && testDbOverride) {
+    return testDbOverride;
+  }
   if (!initialized) {
     throw new AppError(
       503,
@@ -86,6 +101,9 @@ export function getDb() {
 }
 
 export function getFirebaseStatus() {
+  if (process.env.NODE_ENV === 'test' && testDbOverride) {
+    return { configured: true, projectId: 'test-mock-project', emulator: false, error: null };
+  }
   return {
     configured: initialized,
     projectId: configuredProjectId,

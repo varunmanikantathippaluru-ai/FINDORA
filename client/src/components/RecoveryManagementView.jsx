@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -20,18 +20,8 @@ import { StatusBadge, DemoBadge } from './StatusBadge.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
 import { ListSkeleton } from './ui/Skeletons.jsx';
 import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
-
-function formatTimestamp(ts) {
-  if (!ts) return null;
-  const parsed = new Date(ts);
-  if (Number.isNaN(parsed.getTime())) return ts;
-  return parsed.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+import { PasscodeModal } from './ui/PasscodeModal.jsx';
+import { formatTimestamp } from '../utils/formatters.js';
 
 export function RecoveryManagementView({
   matches,
@@ -66,13 +56,29 @@ export function RecoveryManagementView({
   const [initiatingClaim, setInitiatingClaim] = useState(false);
   const [initiateError, setInitiateError] = useState('');
 
-  const pendingMatches = matches.filter((m) => m.status === 'pending');
-  const verificationPending = verifications.filter(
-    (v) => v.status === 'awaiting_claimant_answers' || v.status === 'awaiting_human_review'
+  const pendingMatches = useMemo(
+    () => matches.filter((m) => m.status === 'pending'),
+    [matches]
   );
-  const approvedClaims = verifications.filter((v) => v.status === 'approved');
-  const recoveredCases = verifications.filter((v) => v.status === 'recovered');
-  const rejectedCases = verifications.filter((v) => v.status === 'rejected');
+  const verificationPending = useMemo(
+    () =>
+      verifications.filter(
+        (v) => v.status === 'awaiting_claimant_answers' || v.status === 'awaiting_human_review'
+      ),
+    [verifications]
+  );
+  const approvedClaims = useMemo(
+    () => verifications.filter((v) => v.status === 'approved'),
+    [verifications]
+  );
+  const recoveredCases = useMemo(
+    () => verifications.filter((v) => v.status === 'recovered'),
+    [verifications]
+  );
+  const rejectedCases = useMemo(
+    () => verifications.filter((v) => v.status === 'rejected'),
+    [verifications]
+  );
 
   async function openClaimantModal(verification) {
     setClaimantError('');
@@ -552,71 +558,22 @@ export function RecoveryManagementView({
       )}
 
       {/* Investigator Passcode Modal */}
-      {passcodePromptId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="passcode-modal-title"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setPasscodePromptId(null);
-          }}
-          className="fixed inset-0 z-50 bg-[#050811]/80 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await openModeratorDossier(passcodePromptId, passcode);
-            }}
-            className="bg-[#121A2B] rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-white/[0.1] space-y-4 animate-slide-up"
-          >
-            <div className="flex items-center justify-between">
-              <h3 id="passcode-modal-title" className="text-base font-bold text-[#F5F7FB]">
-                Investigator Access Required
-              </h3>
-              <button
-                type="button"
-                aria-label="Close passcode prompt"
-                onClick={() => setPasscodePromptId(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {dossierError && (
-              <p
-                role="alert"
-                className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-lg px-3 py-2"
-              >
-                {dossierError}
-              </p>
-            )}
-            <div>
-              <label
-                htmlFor="investigator-passcode-input"
-                className="block text-xs font-semibold text-slate-300 mb-1.5"
-              >
-                Enter INVESTIGATOR_PASSCODE
-              </label>
-              <input
-                id="investigator-passcode-input"
-                type="password"
-                required
-                value={passcode}
-                onChange={(e) => onPasscodeChange?.(e.target.value)}
-                placeholder="Enter INVESTIGATOR_PASSCODE"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E1525] border border-white/[0.12] text-sm text-[#F5F7FB] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-brand/40"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loadingDossier}
-              className="btn-press w-full py-2.5 rounded-xl bg-teal-brand hover:bg-[#43C5B6] text-[#081018] text-xs font-bold disabled:opacity-60"
-            >
-              {loadingDossier ? 'Unlocking...' : 'Unlock Protected Dossier'}
-            </button>
-          </form>
-        </div>
-      )}
+      <PasscodeModal
+        open={Boolean(passcodePromptId)}
+        title="Investigator Access Required"
+        inputLabel="Enter INVESTIGATOR_PASSCODE"
+        submitLabel="Unlock Protected Dossier"
+        submitVariant="primary"
+        passcode={passcode}
+        error={dossierError}
+        loading={loadingDossier}
+        onPasscodeChange={onPasscodeChange}
+        onClose={() => setPasscodePromptId(null)}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          await openModeratorDossier(passcodePromptId, passcode);
+        }}
+      />
 
       {/* Human Moderator Review Dossier Modal */}
       {reviewDossier && (

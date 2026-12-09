@@ -1,13 +1,27 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Menu, RefreshCw, Bell, CheckCircle2, AlertCircle, X, Lock, ChevronRight } from 'lucide-react';
 import { api } from './api/client.js';
 import { Sidebar } from './components/Sidebar.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
-import { ReportItemView } from './components/ReportItemView.jsx';
-import { ItemsRegistryView } from './components/ItemsRegistryView.jsx';
-import { AiDetectiveView } from './components/AiDetectiveView.jsx';
-import { RecoveryManagementView } from './components/RecoveryManagementView.jsx';
-import { NotificationsView } from './components/NotificationsView.jsx';
+import { ListSkeleton } from './components/ui/Skeletons.jsx';
+
+const ReportItemView = lazy(() =>
+  import('./components/ReportItemView.jsx').then((m) => ({ default: m.ReportItemView }))
+);
+const ItemsRegistryView = lazy(() =>
+  import('./components/ItemsRegistryView.jsx').then((m) => ({ default: m.ItemsRegistryView }))
+);
+const AiDetectiveView = lazy(() =>
+  import('./components/AiDetectiveView.jsx').then((m) => ({ default: m.AiDetectiveView }))
+);
+const RecoveryManagementView = lazy(() =>
+  import('./components/RecoveryManagementView.jsx').then((m) => ({
+    default: m.RecoveryManagementView,
+  }))
+);
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsView.jsx').then((m) => ({ default: m.NotificationsView }))
+);
 
 const TAB_META = {
   dashboard: {
@@ -70,6 +84,7 @@ export default function App() {
   const [seedingDemo, setSeedingDemo] = useState(false);
   const [investigatorPasscode, setInvestigatorPasscode] = useState('');
   const [toast, setToast] = useState(null);
+  const inFlightSyncRef = useRef(null);
 
   const showToast = useCallback((type, message) => {
     setToast({ type, message });
@@ -81,33 +96,75 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const loadAll = useCallback(
-    async (isManualRefresh = false) => {
+  const syncScopes = useCallback(
+    async (
+      scopes = ['health', 'stats', 'items', 'matches', 'verifications', 'notifications'],
+      isManualRefresh = false
+    ) => {
       try {
         if (isManualRefresh) setRefreshing(true);
-        const healthRes = await api.getHealth();
-        setHealth(healthRes);
 
-        if (!healthRes?.services?.database?.configured) {
-          setLoading(false);
-          setRefreshing(false);
-          return;
+        const scopeSet = new Set(scopes);
+        const tasks = [];
+        const keys = [];
+
+        if (scopeSet.has('health')) {
+          keys.push('health');
+          tasks.push(api.getHealth());
+        }
+        if (scopeSet.has('stats')) {
+          keys.push('stats');
+          tasks.push(api.getDashboardStats());
+        }
+        if (scopeSet.has('items')) {
+          keys.push('items');
+          tasks.push(api.getItems());
+        }
+        if (scopeSet.has('matches')) {
+          keys.push('matches');
+          tasks.push(api.getMatches('all'));
+        }
+        if (scopeSet.has('verifications')) {
+          keys.push('verifications');
+          tasks.push(api.getVerifications());
+        }
+        if (scopeSet.has('notifications')) {
+          keys.push('notifications');
+          tasks.push(api.getNotifications());
         }
 
-        const [statsRes, itemsRes, matchesRes, verificationsRes, notifRes] = await Promise.all([
-          api.getDashboardStats(),
-          api.getItems(),
-          api.getMatches('all'),
-          api.getVerifications(),
-          api.getNotifications(),
-        ]);
+        const settled = await Promise.allSettled(tasks);
+        const resultByKey = {};
+        let firstNonDbError = null;
 
-        setStats(statsRes);
-        setItems(itemsRes.items || []);
-        setMatches(matchesRes.matches || []);
-        setVerifications(verificationsRes.verifications || []);
-        setNotifications(notifRes.notifications || []);
-        setUnreadCount(notifRes.unreadCount || 0);
+        settled.forEach((res, idx) => {
+          const key = keys[idx];
+          if (res.status === 'fulfilled') {
+            resultByKey[key] = res.value;
+          } else if (res.reason?.code !== 'FIREBASE_NOT_CONFIGURED' && !firstNonDbError) {
+            firstNonDbError = res.reason;
+          }
+        });
+
+        if (resultByKey.health) setHealth(resultByKey.health);
+        if (resultByKey.stats) setStats(resultByKey.stats);
+        if (resultByKey.items) setItems(resultByKey.items.items || []);
+        if (resultByKey.matches) setMatches(resultByKey.matches.matches || []);
+        if (resultByKey.verifications) {
+          setVerifications(resultByKey.verifications.verifications || []);
+        }
+        if (resultByKey.notifications) {
+          setNotifications(resultByKey.notifications.notifications || []);
+          setUnreadCount(resultByKey.notifications.unreadCount || 0);
+        }
+
+        const dbConfigured = resultByKey.health
+          ? resultByKey.health?.services?.database?.configured !== false
+          : true;
+
+        if (firstNonDbError && dbConfigured) {
+          showToast('error', firstNonDbError.message || 'Failed to sync workspace.');
+        }
       } catch (err) {
         showToast('error', err.message || 'Failed to sync workspace.');
       } finally {
@@ -118,91 +175,132 @@ export default function App() {
     [showToast]
   );
 
+  const loadAll = useCallback(
+    async (isManualRefresh = false) => {
+      if (inFlightSyncRef.current && !isManualRefresh) {
+        return inFlightSyncRef.current;
+      }
+      const promise = syncScopes(
+        ['health', 'stats', 'items', 'matches', 'verifications', 'notifications'],
+        isManualRefresh
+      ).finally(() => {
+        if (inFlightSyncRef.current === promise) {
+          inFlightSyncRef.current = null;
+        }
+      });
+      inFlightSyncRef.current = promise;
+      return promise;
+    },
+    [syncScopes]
+  );
+
   useEffect(() => {
     loadAll(false);
   }, [loadAll]);
 
-  async function handleInvestigateItem(itemId) {
-    try {
-      setInvestigatingId(itemId);
-      const res = await api.investigateItem(itemId);
-      await loadAll(false);
-      setActiveTab('detective');
+  const handleInvestigateItem = useCallback(
+    async (itemId) => {
+      try {
+        setInvestigatingId(itemId);
+        const res = await api.investigateItem(itemId);
+        await syncScopes(['stats', 'matches', 'notifications']);
+        setActiveTab('detective');
+        showToast(
+          'success',
+          `AI Detective investigated ${res.investigatedCount} report(s) and surfaced ${res.matches?.length || 0} candidate match(es).`
+        );
+      } catch (err) {
+        showToast('error', err.message || 'AI Detective investigation failed.');
+      } finally {
+        setInvestigatingId(null);
+      }
+    },
+    [showToast, syncScopes]
+  );
+
+  const handleReanalyzeItem = useCallback(
+    async (itemId, file = null, previewDataUrl = null) => {
+      try {
+        setReanalyzingId(itemId);
+        const res = await api.analyzeItem(itemId, file);
+        if (previewDataUrl) {
+          setSessionItemPhotos((prev) => ({ ...prev, [itemId]: previewDataUrl }));
+        }
+        if (res?.item) {
+          setItems((prev) => prev.map((it) => (it.id === itemId ? res.item : it)));
+        } else {
+          await syncScopes(['items']);
+        }
+        showToast(
+          'success',
+          res?.preservedPhotoProfile
+            ? res.message || 'Existing photo-derived visual profile preserved.'
+            : 'Visual profile refreshed.'
+        );
+        return res?.item || null;
+      } catch (err) {
+        showToast('error', err.message || 'Failed to re-analyze item.');
+        return null;
+      } finally {
+        setReanalyzingId(null);
+      }
+    },
+    [showToast, syncScopes]
+  );
+
+  const handleInitiateVerification = useCallback(
+    async (payload) => {
+      const res = await api.initiateVerification(payload);
+      await syncScopes(['stats', 'matches', 'verifications', 'notifications']);
+      setActiveTab('recovery');
       showToast(
         'success',
-        `AI Detective investigated ${res.investigatedCount} report(s) and surfaced ${res.matches?.length || 0} candidate match(es).`
+        res?.reused
+          ? 'An active verification challenge already exists for this match and was opened.'
+          : 'Private ownership verification questions generated. Ready for claimant response.'
       );
-    } catch (err) {
-      showToast('error', err.message || 'AI Detective investigation failed.');
-    } finally {
-      setInvestigatingId(null);
-    }
-  }
+    },
+    [showToast, syncScopes]
+  );
 
-  async function handleReanalyzeItem(itemId, file = null, previewDataUrl = null) {
-    try {
-      setReanalyzingId(itemId);
-      const res = await api.analyzeItem(itemId, file);
-      if (previewDataUrl) {
-        setSessionItemPhotos((prev) => ({ ...prev, [itemId]: previewDataUrl }));
+  const handleDismissMatch = useCallback(
+    async (matchId, overridePasscode = investigatorPasscode) => {
+      try {
+        await api.dismissMatch(matchId, overridePasscode);
+        setMatches((prev) =>
+          prev.map((m) => (m.id === matchId ? { ...m, status: 'dismissed' } : m))
+        );
+        await syncScopes(['stats']);
+        showToast('success', 'Candidate match dismissed.');
+        return true;
+      } catch (err) {
+        if (err.code === 'INVALID_INVESTIGATOR_PASSCODE') {
+          return 'PASSCODE_REQUIRED';
+        }
+        showToast('error', err.message || 'Failed to dismiss match.');
+        return false;
       }
-      await loadAll(false);
-      showToast(
-        'success',
-        res?.preservedPhotoProfile
-          ? res.message || 'Existing photo-derived visual profile preserved.'
-          : 'Visual profile refreshed.'
-      );
-      return res?.item || null;
-    } catch (err) {
-      showToast('error', err.message || 'Failed to re-analyze item.');
-      return null;
-    } finally {
-      setReanalyzingId(null);
-    }
-  }
+    },
+    [investigatorPasscode, showToast, syncScopes]
+  );
 
-  async function handleInitiateVerification(payload) {
-    const res = await api.initiateVerification(payload);
-    await loadAll(false);
-    setActiveTab('recovery');
-    showToast(
-      'success',
-      res?.reused
-        ? 'An active verification challenge already exists for this match and was opened.'
-        : 'Private ownership verification questions generated. Ready for claimant response.'
-    );
-  }
-
-  async function handleDismissMatch(matchId, overridePasscode = investigatorPasscode) {
-    try {
-      await api.dismissMatch(matchId, overridePasscode);
-      await loadAll(false);
-      showToast('success', 'Candidate match dismissed.');
-      return true;
-    } catch (err) {
-      if (err.code === 'INVALID_INVESTIGATOR_PASSCODE') {
-        return 'PASSCODE_REQUIRED';
+  const handleMarkRead = useCallback(
+    async (id) => {
+      try {
+        await api.markNotificationRead(id);
+        setNotifications((prev) => {
+          const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
+          setUnreadCount(next.filter((n) => !n.read).length);
+          return next;
+        });
+      } catch (err) {
+        showToast('error', err.message);
       }
-      showToast('error', err.message || 'Failed to dismiss match.');
-      return false;
-    }
-  }
+    },
+    [showToast]
+  );
 
-  async function handleMarkRead(id) {
-    try {
-      await api.markNotificationRead(id);
-      setNotifications((prev) => {
-        const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
-        setUnreadCount(next.filter((n) => !n.read).length);
-        return next;
-      });
-    } catch (err) {
-      showToast('error', err.message);
-    }
-  }
-
-  async function handleMarkAllRead() {
+  const handleMarkAllRead = useCallback(async () => {
     try {
       await api.markAllNotificationsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -211,30 +309,56 @@ export default function App() {
     } catch (err) {
       showToast('error', err.message);
     }
-  }
+  }, [showToast]);
 
-  async function handleSeedDemo() {
+  const handleSeedDemo = useCallback(async () => {
     try {
       setSeedingDemo(true);
       const res = await api.seedDemoData();
-      await loadAll(false);
+      await syncScopes(['stats', 'items', 'notifications']);
       showToast('success', res.message || 'Demo cases loaded.');
     } catch (err) {
       showToast('error', err.message || 'Failed to seed demo data.');
     } finally {
       setSeedingDemo(false);
     }
-  }
+  }, [showToast, syncScopes]);
 
-  const pendingReviewsCount = verifications.filter(
-    (v) => v.status === 'awaiting_claimant_answers' || v.status === 'awaiting_human_review'
-  ).length;
+  const handleReportCreated = useCallback(
+    async (createdItem, matchResult, uploadedPreviewUrl) => {
+      if (createdItem?.id && uploadedPreviewUrl) {
+        setSessionItemPhotos((prev) => ({
+          ...prev,
+          [createdItem.id]: uploadedPreviewUrl,
+        }));
+      }
+      const scopes = ['stats', 'items', 'notifications'];
+      if (matchResult?.matches?.length > 0) scopes.push('matches');
+      await syncScopes(scopes);
+    },
+    [syncScopes]
+  );
+
+  const pendingReviewsCount = useMemo(
+    () =>
+      verifications.filter(
+        (v) => v.status === 'awaiting_claimant_answers' || v.status === 'awaiting_human_review'
+      ).length,
+    [verifications]
+  );
 
   const meta = TAB_META[activeTab] || TAB_META.dashboard;
   const authProtected = health?.services?.investigatorAuth?.configured;
 
   return (
     <div className="min-h-screen flex bg-[#0B1020] text-[#F5F7FB]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#54D6C7] focus:text-[#0A0F1C] focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -263,7 +387,7 @@ export default function App() {
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
                 <span>FINDORA</span>
-                <ChevronRight className="w-3 h-3 text-slate-600" aria-hidden="true" />
+                <ChevronRight className="w-3 h-3 text-slate-500" aria-hidden="true" />
                 <span className="text-[#54D6C7]">{meta.crumb}</span>
               </div>
               <h1 className="text-base sm:text-xl font-display font-bold text-[#F5F7FB] truncate">
@@ -278,7 +402,7 @@ export default function App() {
                 className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium ${
                   investigatorPasscode
                     ? 'bg-[#54D6C7]/10 border-[#54D6C7]/35 text-[#54D6C7]'
-                    : 'bg-[#121A2B] border-slate-800 text-slate-400'
+                    : 'bg-[#121A2B] border-slate-800 text-slate-300'
                 }`}
               >
                 <Lock className="w-3 h-3" aria-hidden="true" />
@@ -347,7 +471,11 @@ export default function App() {
         )}
 
         {/* Main Content */}
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto focus:outline-none"
+        >
           {activeTab === 'dashboard' && (
             <DashboardView
               stats={stats}
@@ -361,91 +489,79 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'report-lost' && (
-            <ReportItemView
-              key="lost"
-              mode="lost"
-              onNavigate={setActiveTab}
-              onCreated={async (createdItem, _matchResult, uploadedPreviewUrl) => {
-                if (createdItem?.id && uploadedPreviewUrl) {
-                  setSessionItemPhotos((prev) => ({
-                    ...prev,
-                    [createdItem.id]: uploadedPreviewUrl,
-                  }));
+          <Suspense fallback={<ListSkeleton count={3} />}>
+            {activeTab === 'report-lost' && (
+              <ReportItemView
+                key="lost"
+                mode="lost"
+                onNavigate={setActiveTab}
+                onCreated={handleReportCreated}
+              />
+            )}
+
+            {activeTab === 'report-found' && (
+              <ReportItemView
+                key="found"
+                mode="found"
+                onNavigate={setActiveTab}
+                onCreated={handleReportCreated}
+              />
+            )}
+
+            {activeTab === 'registry' && (
+              <ItemsRegistryView
+                items={items}
+                sessionItemPhotos={sessionItemPhotos}
+                loading={loading}
+                onInvestigate={handleInvestigateItem}
+                investigatingId={investigatingId}
+                onReanalyze={handleReanalyzeItem}
+                reanalyzingId={reanalyzingId}
+                onNavigate={setActiveTab}
+              />
+            )}
+
+            {activeTab === 'detective' && (
+              <AiDetectiveView
+                items={items}
+                matches={matches}
+                sessionItemPhotos={sessionItemPhotos}
+                loading={loading}
+                onInvestigateItem={handleInvestigateItem}
+                investigatingId={investigatingId}
+                onInitiateVerification={handleInitiateVerification}
+                onDismissMatch={handleDismissMatch}
+                passcode={investigatorPasscode}
+                onPasscodeChange={setInvestigatorPasscode}
+              />
+            )}
+
+            {activeTab === 'recovery' && (
+              <RecoveryManagementView
+                matches={matches}
+                verifications={verifications}
+                loading={loading}
+                onInitiateVerification={handleInitiateVerification}
+                onRefresh={() =>
+                  syncScopes(['stats', 'items', 'matches', 'verifications', 'notifications'])
                 }
-                await loadAll(false);
-              }}
-            />
-          )}
+                onNavigate={setActiveTab}
+                passcode={investigatorPasscode}
+                onPasscodeChange={setInvestigatorPasscode}
+                onError={(msg) => showToast('error', msg)}
+              />
+            )}
 
-          {activeTab === 'report-found' && (
-            <ReportItemView
-              key="found"
-              mode="found"
-              onNavigate={setActiveTab}
-              onCreated={async (createdItem, _matchResult, uploadedPreviewUrl) => {
-                if (createdItem?.id && uploadedPreviewUrl) {
-                  setSessionItemPhotos((prev) => ({
-                    ...prev,
-                    [createdItem.id]: uploadedPreviewUrl,
-                  }));
-                }
-                await loadAll(false);
-              }}
-            />
-          )}
-
-          {activeTab === 'registry' && (
-            <ItemsRegistryView
-              items={items}
-              sessionItemPhotos={sessionItemPhotos}
-              loading={loading}
-              onInvestigate={handleInvestigateItem}
-              investigatingId={investigatingId}
-              onReanalyze={handleReanalyzeItem}
-              reanalyzingId={reanalyzingId}
-              onNavigate={setActiveTab}
-            />
-          )}
-
-          {activeTab === 'detective' && (
-            <AiDetectiveView
-              items={items}
-              matches={matches}
-              sessionItemPhotos={sessionItemPhotos}
-              loading={loading}
-              onInvestigateItem={handleInvestigateItem}
-              investigatingId={investigatingId}
-              onInitiateVerification={handleInitiateVerification}
-              onDismissMatch={handleDismissMatch}
-              passcode={investigatorPasscode}
-              onPasscodeChange={setInvestigatorPasscode}
-            />
-          )}
-
-          {activeTab === 'recovery' && (
-            <RecoveryManagementView
-              matches={matches}
-              verifications={verifications}
-              loading={loading}
-              onInitiateVerification={handleInitiateVerification}
-              onRefresh={() => loadAll(false)}
-              onNavigate={setActiveTab}
-              passcode={investigatorPasscode}
-              onPasscodeChange={setInvestigatorPasscode}
-              onError={(msg) => showToast('error', msg)}
-            />
-          )}
-
-          {activeTab === 'notifications' && (
-            <NotificationsView
-              notifications={notifications}
-              loading={loading}
-              onMarkRead={handleMarkRead}
-              onMarkAllRead={handleMarkAllRead}
-              onNavigate={setActiveTab}
-            />
-          )}
+            {activeTab === 'notifications' && (
+              <NotificationsView
+                notifications={notifications}
+                loading={loading}
+                onMarkRead={handleMarkRead}
+                onMarkAllRead={handleMarkAllRead}
+                onNavigate={setActiveTab}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
     </div>

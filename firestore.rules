@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// TRACE AI routes all Firestore reads and writes exclusively through the Express backend
+// FINDORA routes all Firestore reads and writes exclusively through the Express backend
 // using Firebase Admin SDK. Direct client access to Firestore is strictly denied.
 service cloud.firestore {
   match /databases/{database}/documents {

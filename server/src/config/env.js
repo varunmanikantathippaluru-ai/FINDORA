@@ -17,6 +17,15 @@ const projectRoot = path.resolve(resolvedDirname, '../../../');
 dotenv.config();
 dotenv.config({ path: path.join(projectRoot, '.env') });
 
+export function isServerlessRuntime() {
+  return Boolean(
+    process.env.NETLIFY ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.LAMBDA_TASK_ROOT ||
+      process.env.SERVERLESS
+  );
+}
+
 // Resolve relative GOOGLE_APPLICATION_CREDENTIALS against project root when running via --prefix server
 const gac = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
 if (gac && !path.isAbsolute(gac) && !fs.existsSync(gac)) {

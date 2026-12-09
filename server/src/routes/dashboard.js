@@ -4,10 +4,26 @@ import { asyncHandler } from '../utils/errors.js';
 import { toIsoString } from '../utils/sanitize.js';
 
 const router = Router();
+const STATS_CACHE_TTL_MS = 15000;
+
+let cachedStats = null;
+let cachedAtMs = 0;
+
+export function invalidateDashboardStatsCache() {
+  cachedStats = null;
+  cachedAtMs = 0;
+}
 
 router.get(
   '/stats',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const bypassCache =
+      process.env.NODE_ENV === 'test' || req.query?.fresh === '1';
+
+    if (!bypassCache && cachedStats && Date.now() - cachedAtMs < STATS_CACHE_TTL_MS) {
+      return res.json(cachedStats);
+    }
+
     const db = getDb();
 
     const [
@@ -59,7 +75,7 @@ router.get(
       };
     });
 
-    res.json({
+    const payload = {
       counts: {
         totalLost,
         totalFound,
@@ -75,7 +91,14 @@ router.get(
         },
       },
       recentActivity,
-    });
+    };
+
+    if (!bypassCache) {
+      cachedStats = payload;
+      cachedAtMs = Date.now();
+    }
+
+    res.json(payload);
   })
 );
 

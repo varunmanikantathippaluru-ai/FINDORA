@@ -2,10 +2,16 @@ import React from 'react';
 
 export function CardGridSkeleton({ count = 3 }) {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+    <div
+      role="status"
+      aria-label="Loading cards"
+      className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"
+    >
+      <span className="sr-only">Loading content...</span>
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
+          aria-hidden="true"
           className="surface-card p-5 space-y-4 animate-pulse"
         >
           <div className="flex justify-between">
@@ -27,10 +33,12 @@ export function CardGridSkeleton({ count = 3 }) {
 
 export function ListSkeleton({ count = 3 }) {
   return (
-    <div className="space-y-3">
+    <div role="status" aria-label="Loading section" className="space-y-3">
+      <span className="sr-only">Loading content...</span>
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
+          aria-hidden="true"
           className="surface-card h-24 animate-pulse"
         />
       ))}

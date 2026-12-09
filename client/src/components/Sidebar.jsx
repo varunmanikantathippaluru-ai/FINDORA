@@ -110,7 +110,7 @@ export function Sidebar({
           className="flex-1 px-2.5 py-4 space-y-1 overflow-y-auto custom-scrollbar"
         >
           {!isMini && (
-            <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+            <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
               Platform
             </p>
           )}
@@ -182,7 +182,7 @@ export function Sidebar({
           {!isMini ? (
             <>
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">
                   System Status
                 </span>
                 {authProtected && (
@@ -201,6 +201,7 @@ export function Sidebar({
                     }`}
                   >
                     <span
+                      aria-hidden="true"
                       className={`w-1.5 h-1.5 rounded-full ${
                         databaseOk ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
                       }`}
@@ -216,6 +217,7 @@ export function Sidebar({
                     }`}
                   >
                     <span
+                      aria-hidden="true"
                       className={`w-1.5 h-1.5 rounded-full ${
                         aiOk ? 'bg-[#54D6C7]' : 'bg-amber-400 animate-pulse'
                       }`}
@@ -224,7 +226,7 @@ export function Sidebar({
                   </span>
                 </div>
               </div>
-              <p className="text-[10px] text-slate-500 pt-1.5 border-t border-slate-800/80">
+              <p className="text-[10px] text-slate-400 pt-1.5 border-t border-slate-800/80">
                 Lost something? Let&apos;s find it.
               </p>
             </>

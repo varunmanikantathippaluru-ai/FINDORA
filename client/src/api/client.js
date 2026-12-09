@@ -1,8 +1,11 @@
 const API_BASE =
-  (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '') || '/api';
+  (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '') || '/api';
+
+const DEFAULT_TIMEOUT_MS = 28000;
 
 async function request(path, options = {}) {
-  const { headers = {}, body, ...rest } = options;
+  const { headers = {}, body, timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...rest } =
+    options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
   const finalHeaders = isFormData
@@ -12,11 +15,35 @@ async function request(path, options = {}) {
         ...headers,
       };
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...rest,
-    headers: finalHeaders,
-    body,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...rest,
+      headers: finalHeaders,
+      body,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const timeoutErr = new Error('Request timed out. Please try again.');
+      timeoutErr.code = 'REQUEST_TIMEOUT';
+      timeoutErr.status = 408;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const contentType = response.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await response.json() : null;
@@ -37,8 +64,8 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  getHealth: () => request('/health'),
-  getDashboardStats: () => request('/dashboard/stats'),
+  getHealth: () => request('/health', { timeoutMs: 12000 }),
+  getDashboardStats: () => request('/dashboard/stats', { timeoutMs: 15000 }),
 
   getItems: (params = {}) => {
     const qs = new URLSearchParams();
@@ -46,7 +73,7 @@ export const api = {
       if (v && v !== 'all') qs.set(k, v);
     });
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request(`/items${suffix}`);
+    return request(`/items${suffix}`, { timeoutMs: 15000 });
   },
   createLostReport: (formData) =>
     request('/items/lost', { method: 'POST', body: formData }),
@@ -65,7 +92,7 @@ export const api = {
 
   getMatches: (status = 'all') => {
     const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
-    return request(`/matches${qs}`);
+    return request(`/matches${qs}`, { timeoutMs: 15000 });
   },
   investigateItem: (itemId) =>
     request(`/matches/investigate/${itemId}`, { method: 'POST' }),
@@ -75,11 +102,12 @@ export const api = {
       headers: passcode ? { 'x-investigator-passcode': passcode } : {},
     }),
 
-  getVerifications: () => request('/verifications'),
-  getVerification: (id) => request(`/verifications/${id}`),
+  getVerifications: () => request('/verifications', { timeoutMs: 15000 }),
+  getVerification: (id) => request(`/verifications/${id}`, { timeoutMs: 15000 }),
   getReviewDossier: (id, passcode = '') =>
     request(`/verifications/${id}/review-dossier`, {
       headers: passcode ? { 'x-investigator-passcode': passcode } : {},
+      timeoutMs: 15000,
     }),
   initiateVerification: (payload) =>
     request('/verifications/initiate', {
@@ -98,7 +126,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getNotifications: () => request('/notifications'),
+  getNotifications: () => request('/notifications', { timeoutMs: 15000 }),
   markNotificationRead: (id) =>
     request(`/notifications/${id}/read`, { method: 'PATCH' }),
   markAllNotificationsRead: () =>

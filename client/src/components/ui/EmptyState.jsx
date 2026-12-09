@@ -15,7 +15,10 @@ export function EmptyState({
           <img
             src={imageSrc}
             alt={imageAlt}
+            width={176}
+            height={112}
             loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover opacity-85"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0B1020]/85 via-transparent to-transparent" />

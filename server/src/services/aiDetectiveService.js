@@ -1,15 +1,9 @@
+import { isServerlessRuntime } from '../config/env.js';
 import { getGeminiClient, getGeminiModel } from '../config/gemini.js';
 import { AppError } from '../utils/errors.js';
 
-const isServerlessRuntime = Boolean(
-  process.env.NETLIFY ||
-    process.env.AWS_LAMBDA_FUNCTION_NAME ||
-    process.env.LAMBDA_TASK_ROOT ||
-    process.env.SERVERLESS
-);
-
 const AI_TIMEOUT_MS =
-  Number(process.env.AI_TIMEOUT_MS) || (isServerlessRuntime ? 9000 : 25000);
+  Number(process.env.AI_TIMEOUT_MS) || (isServerlessRuntime() ? 9000 : 25000);
 
 async function withTimeout(promise, ms = AI_TIMEOUT_MS) {
   let timer;

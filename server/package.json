@@ -1,8 +1,8 @@
 {
-  "name": "trace-ai-server",
+  "name": "findora-server",
   "version": "1.0.0",
   "type": "module",
-  "description": "Backend API and AI Detective engine for TRACE AI",
+  "description": "Backend API and AI Detective engine for FINDORA",
   "main": "src/index.js",
   "scripts": {
     "dev": "node --watch src/index.js",

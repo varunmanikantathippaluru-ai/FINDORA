@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Sparkles,
   CheckCircle2,
@@ -19,6 +19,7 @@ import { StatusBadge, DemoBadge } from './StatusBadge.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
 import { ListSkeleton } from './ui/Skeletons.jsx';
 import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
+import { PasscodeModal } from './ui/PasscodeModal.jsx';
 
 function ScoreBar({ label, value }) {
   const safeVal = Math.max(0, Math.min(100, Number(value) || 0));
@@ -77,9 +78,16 @@ export function AiDetectiveView({
   const [dismissPasscodeMatchId, setDismissPasscodeMatchId] = useState(null);
   const [dismissPasscodeError, setDismissPasscodeError] = useState('');
 
-  const openItems = items.filter((i) => i.status !== 'recovered');
-  const filteredMatches = matches.filter((m) =>
-    statusFilter === 'all' ? m.status !== 'dismissed' : m.status === statusFilter
+  const openItems = useMemo(
+    () => items.filter((i) => i.status !== 'recovered'),
+    [items]
+  );
+  const filteredMatches = useMemo(
+    () =>
+      matches.filter((m) =>
+        statusFilter === 'all' ? m.status !== 'dismissed' : m.status === statusFilter
+      ),
+    [matches, statusFilter]
   );
 
   async function handleRunInvestigation() {
@@ -613,73 +621,27 @@ export function AiDetectiveView({
       />
 
       {/* Investigator Passcode Prompt for Match Dismissal */}
-      {dismissPasscodeMatchId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dismiss-passcode-title"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setDismissPasscodeMatchId(null);
-          }}
-          className="fixed inset-0 z-50 bg-[#050811]/80 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const res = await onDismissMatch(dismissPasscodeMatchId, passcode);
-              if (res === true) {
-                setDismissPasscodeMatchId(null);
-                setDismissPasscodeError('');
-              } else if (res === 'PASSCODE_REQUIRED') {
-                setDismissPasscodeError('Invalid investigator passcode.');
-              }
-            }}
-            className="bg-[#121A2B] rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-white/[0.1] space-y-4 animate-slide-up"
-          >
-            <div className="flex items-center justify-between">
-              <h3 id="dismiss-passcode-title" className="text-base font-bold text-[#F5F7FB]">
-                Investigator Passcode Required
-              </h3>
-              <button
-                type="button"
-                aria-label="Close passcode modal"
-                onClick={() => setDismissPasscodeMatchId(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {dismissPasscodeError && (
-              <p role="alert" className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-lg px-3 py-2">
-                {dismissPasscodeError}
-              </p>
-            )}
-            <div>
-              <label
-                htmlFor="dismiss-passcode-input"
-                className="block text-xs font-semibold text-slate-300 mb-1.5"
-              >
-                Enter INVESTIGATOR_PASSCODE to dismiss match
-              </label>
-              <input
-                id="dismiss-passcode-input"
-                type="password"
-                required
-                value={passcode}
-                onChange={(e) => onPasscodeChange?.(e.target.value)}
-                placeholder="Enter passcode"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E1525] border border-white/[0.12] text-sm text-[#F5F7FB] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-brand/40"
-              />
-            </div>
-            <button
-              type="submit"
-              className="btn-press w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold"
-            >
-              Confirm Dismiss Match
-            </button>
-          </form>
-        </div>
-      )}
+      <PasscodeModal
+        open={Boolean(dismissPasscodeMatchId)}
+        title="Investigator Passcode Required"
+        inputLabel="Enter INVESTIGATOR_PASSCODE to dismiss match"
+        submitLabel="Confirm Dismiss Match"
+        submitVariant="danger"
+        passcode={passcode}
+        error={dismissPasscodeError}
+        onPasscodeChange={onPasscodeChange}
+        onClose={() => setDismissPasscodeMatchId(null)}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const res = await onDismissMatch(dismissPasscodeMatchId, passcode);
+          if (res === true) {
+            setDismissPasscodeMatchId(null);
+            setDismissPasscodeError('');
+          } else if (res === 'PASSCODE_REQUIRED') {
+            setDismissPasscodeError('Invalid investigator passcode.');
+          }
+        }}
+      />
     </div>
   );
 }

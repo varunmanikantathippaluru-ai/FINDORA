@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   SearchX,
   PackageCheck,
@@ -17,17 +17,7 @@ import {
 import { DemoBadge, StatusBadge } from './StatusBadge.jsx';
 import { CountUpNumber } from './ui/CountUpNumber.jsx';
 import { SHOWCASE_ITEMS } from '../utils/showcaseAssets.js';
-
-function formatRelativeTime(isoString) {
-  if (!isoString) return 'Just now';
-  const diffMs = Date.now() - Date.parse(isoString);
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
+import { formatRelativeTime } from '../utils/formatters.js';
 
 export function DashboardView({
   stats,
@@ -54,9 +44,12 @@ export function DashboardView({
   };
 
   const recentActivity = stats?.recentActivity || [];
-  const recentReports = items.slice(0, 4);
-  const notifPreview = notifications.slice(0, 3);
-  const unreadNotifs = notifications.filter((n) => !n.read).length;
+  const recentReports = useMemo(() => items.slice(0, 4), [items]);
+  const notifPreview = useMemo(() => notifications.slice(0, 3), [notifications]);
+  const unreadNotifs = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
 
   const databaseReady = health?.services?.database?.configured;
   const aiReady = health?.services?.ai?.configured;
@@ -201,7 +194,10 @@ export function DashboardView({
                   <img
                     src={asset.src}
                     alt={asset.alt}
+                    width={180}
+                    height={112}
                     loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-300"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0A0F1C]/90 via-[#0A0F1C]/20 to-transparent" />
@@ -257,7 +253,10 @@ export function DashboardView({
               </div>
               <div className="mt-3">
                 {loading ? (
-                  <div className="h-9 w-16 bg-slate-800 rounded-lg animate-pulse" />
+                  <div
+                    aria-hidden="true"
+                    className="h-9 w-16 bg-slate-800 rounded-lg animate-pulse"
+                  />
                 ) : (
                   <CountUpNumber
                     value={card.value}
