@@ -140,7 +140,7 @@ npm run build --prefix client
 
 ## Netlify Deployment (Recommended — Single Site)
 
-FINDORA deploys as **one unified Netlify site** serving the Vite React frontend from CDN (`client/dist`) and wrapping the Express API via `serverless-http` in [netlify/functions/api.mjs](netlify/functions/api.mjs) behind `/api/*`.
+FINDORA deploys as **one unified Netlify site** serving the Vite React frontend from CDN (`client/dist`) and wrapping the Express API via `serverless-http` in [netlify/functions/api.js](netlify/functions/api.js) behind `/api/*`.
 
 ### Netlify Build Settings (`netlify.toml`)
 - **Base directory**: _(repository root)_

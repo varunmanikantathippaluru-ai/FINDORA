@@ -191,7 +191,7 @@ test('Rate limiter middleware enforces 429 threshold cleanly', async () => {
 });
 
 test('Netlify Functions adapter serves /api/health, normalizes function paths, enforces CORS, and handles base64 multipart uploads', async () => {
-  const { handler } = await import('../../netlify/functions/api.mjs');
+  const { handler } = await import('../../netlify/functions/api.js');
 
   const healthRes = await handler(
     {

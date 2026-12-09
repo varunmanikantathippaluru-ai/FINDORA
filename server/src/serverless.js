@@ -1,9 +1,6 @@
+import './serverlessEnv.js';
 import serverless from 'serverless-http';
-
-// Ensure Express app boots in serverless mode without calling app.listen()
-process.env.SERVERLESS = process.env.SERVERLESS || 'true';
-
-const { default: app } = await import('./index.js');
+import app from './index.js';
 
 const FUNCTION_PREFIX = '/.netlify/functions/api';
 

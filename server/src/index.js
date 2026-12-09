@@ -15,8 +15,14 @@ import verificationsRouter from './routes/verifications.js';
 import notificationsRouter from './routes/notifications.js';
 import { AppError } from './utils/errors.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const resolvedFilename =
+  typeof __filename !== 'undefined'
+    ? __filename
+    : import.meta?.url
+      ? fileURLToPath(import.meta.url)
+      : path.join(process.cwd(), 'server', 'src', 'index.js');
+const resolvedDirname =
+  typeof __dirname !== 'undefined' ? __dirname : path.dirname(resolvedFilename);
 
 export const isServerlessRuntime = Boolean(
   process.env.NETLIFY ||
@@ -143,7 +149,7 @@ app.use('/api/verifications', verificationsRouter);
 app.use('/api/notifications', notificationsRouter);
 
 // Serve built React frontend in standalone / Cloud Run single-service deployment (Netlify CDN serves client/dist directly)
-const clientDistPath = path.resolve(__dirname, '../../client/dist');
+const clientDistPath = path.resolve(resolvedDirname, '../../client/dist');
 if (!isServerlessRuntime && fs.existsSync(clientDistPath)) {
   app.use(express.static(clientDistPath));
   app.get('/favicon.ico', (_req, res) => {

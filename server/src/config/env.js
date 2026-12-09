@@ -3,9 +3,15 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const projectRoot = path.resolve(__dirname, '../../../');
+const resolvedFilename =
+  typeof __filename !== 'undefined'
+    ? __filename
+    : import.meta?.url
+      ? fileURLToPath(import.meta.url)
+      : path.join(process.cwd(), 'server', 'src', 'config', 'env.js');
+const resolvedDirname =
+  typeof __dirname !== 'undefined' ? __dirname : path.dirname(resolvedFilename);
+const projectRoot = path.resolve(resolvedDirname, '../../../');
 
 // Load cwd .env (e.g., server/.env) and project root .env without overriding real environment variables
 dotenv.config();
